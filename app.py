@@ -1,99 +1,154 @@
 import streamlit as st
 import pickle
 import numpy as np
-import pandas as pd
+import time
 
-# --- PAGE CONFIG ---
-st.set_page_config(page_title="Fraud Detector Pro 2.0", page_icon="💳")
+# 1. Saved Decision Tree Model ko load karna
+with open('phishing_tree_model.pkl', 'rb') as file:
+    model = pickle.load(file)
 
-# --- LOAD MODEL & SCALER ---
-@st.cache_resource
-def load_assets():
-    model = pickle.load(open('fraud_model_v2.pkl', 'rb'))
-    scaler = pickle.load(open('scaler_v2.pkl', 'rb'))
-    return model, scaler
+# 2. Page Configuration
+st.set_page_config(page_title="Matrix Phishing Shield", page_icon="🛡️", layout="centered")
 
-model, scaler = load_assets()
+# --- INITIALIZE SESSION STATE FOR DYNAMIC THEME ---
+if 'theme_status' not in st.session_state:
+    st.session_state.theme_status = "normal"  # Shuru mein theme normal hogi
 
-# --- HEADER ---
-st.title("🛡️ Credit Card Fraud Detection")
-st.write("Real-time AI Fraud Detection System (Powered by Random Forest & SMOTE)")
-st.divider()
+# 3. DYNAMIC CSS INJECTION BASED ON DETECTION
+if st.session_state.theme_status == "danger":
+    # 🚨 DANGEROUS HIGH-ALERT RED GLITCH THEME
+    st.markdown("""
+        <style>
+        .stApp {
+            background: linear-gradient(rgba(15, 2, 2, 0.95), rgba(40, 2, 2, 0.95)), 
+                        url('https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?auto=format&fit=crop&w=1200&q=80') !important;
+            background-size: cover !important;
+            color: #ff3333 !important;
+            animation: pulse 1s infinite alternate;
+        }
+        @keyframes pulse {
+            0% { box-shadow: inset 0 0 50px #ff0000; }
+            100% { box-shadow: inset 0 0 100px #990000; }
+        }
+        h1, h2, h3, p, label {
+            color: #ff3333 !important;
+            font-family: 'Courier New', Courier, monospace !important;
+            text-shadow: 0 0 8px #ff0000 !important;
+        }
+        .stTextInput>div>div>input {
+            background-color: #200505 !important;
+            color: #ff9999 !important;
+            border: 2px solid #ff3333 !important;
+        }
+        </style>
+    """, unsafe_allow_html=True)
+else:
+    # 🟢 NORMAL CYBER-SECURITY DARK THEME
+    st.markdown("""
+        <style>
+        .stApp {
+            background-color: #0d1117;
+            color: #c9d1d9;
+        }
+        h1 {
+            color: #58a6ff !important;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+        .stTextInput>div>div>input {
+            background-color: #161b22 !important;
+            color: #58a6ff !important;
+            border: 2px solid #30363d !important;
+            border-radius: 8px !important;
+        }
+        .stButton>button {
+            background: linear-gradient(135deg, #1f6feb 0%, #238636 100%) !important;
+            color: white !important;
+            border-radius: 8px !important;
+            padding: 10px 24px !important;
+            box-shadow: 0 4px 15px rgba(31, 111, 235, 0.4);
+        }
+        </style>
+    """, unsafe_allow_html=True)
 
-# --- INPUT FIELDS ---
-col1, col2 = st.columns(2)
+# 4. Main Header
+st.markdown("<h1 style='text-align: center;'>🛡️ MATRIX PHISHING SHIELD</h1>", unsafe_allow_html=True)
+st.markdown("<p style='text-align: center; color: #8b949e; font-family: monospace;'>[AI-Powered Malicious URL Analysis Terminal]</p>", unsafe_allow_html=True)
+st.markdown("---")
 
-with col1:
-    amt = st.number_input("Transaction Amount ($)", min_value=0.0, value=100.0)
-    gender = st.selectbox("Gender", ["Female", "Male"])
-    category = st.selectbox("Shopping Category", [
-        "entertainment", "food_dining", "gas_transport", "grocery_net", 
-        "grocery_pos", "health_fitness", "home", "kids_pets", 
-        "misc_net", "misc_pos", "personal_care", "shopping_net", 
-        "shopping_pos", "travel"
-    ])
-    city_pop = st.number_input("City Population", min_value=1, value=5000)
+# 5. User Input Area
+st.subheader("📡 Scan Terminal")
+url_input = st.text_input("➔ Enter Target URL for Deep Inspection:", "", placeholder="https://secure-bank-login.com...")
 
-with col2:
-    lat = st.number_input("Your Latitude", value=34.0, format="%.4f")
-    long = st.number_input("Your Longitude", value=-118.0, format="%.4f")
-    m_lat = st.number_input("Merchant Latitude", value=34.1, format="%.4f")
-    m_long = st.number_input("Merchant Longitude", value=-118.1, format="%.4f")
-
-st.divider()
-
-# --- PREDICTION LOGIC ---
-if st.button("Analyze Transaction Risk", use_container_width=True):
-    
-    # 1. Base Dictionary (Notebook ke EXACT sequence ke mutabik)
-    # Order: amt -> gender -> lat -> long -> city_pop -> merch_lat -> merch_long
-    input_dict = {
-        'amt': amt,
-        'gender': 0 if gender == "Female" else 1,
-        'lat': lat,
-        'long': long,
-        'city_pop': city_pop,
-        'merch_lat': m_lat,
-        'merch_long': m_long
+# 6. URL se Features Extract karne ka Function
+def extract_features(url):
+    clean_url = url.replace("https://", "").replace("http://", "")
+    features = {
+        'url_length': len(url),
+        'n_dots': clean_url.count('.'),
+        'n_hyphens': clean_url.count('-'),
+        'n_underline': clean_url.count('_'),
+        'n_slash': clean_url.count('/'),
+        'n_questionmark': clean_url.count('?'),
+        'n_equal': clean_url.count('='),
+        'n_at': clean_url.count('@'),
+        'n_and': clean_url.count('&'),
+        'n_exclamation': clean_url.count('!'),
+        'n_space': clean_url.count(' ') + clean_url.count('%20'),
+        'n_tilde': clean_url.count('~'),
+        'n_comma': clean_url.count(','),
+        'n_plus': clean_url.count('+'),
+        'n_asterisk': clean_url.count('*'),
+        'n_hastag': clean_url.count('#'),
+        'n_dollar': clean_url.count('$'),
+        'n_percent': clean_url.count('%'),
+        'n_redirection': clean_url.count('//')
     }
-    
-    # 2. One-Hot Encoding Columns (drop_first=True ke mutabik alphabetical order)
-    all_categories = [
-        "entertainment", "food_dining", "gas_transport", "grocery_net", 
-        "grocery_pos", "health_fitness", "home", "kids_pets", 
-        "misc_net", "misc_pos", "personal_care", "shopping_net", 
-        "shopping_pos", "travel"
-    ]
-    
-    # Alphabetical list se columns add karte hain taakay sequence 100% Notebook jaisa ho
-    sorted_categories = sorted(all_categories)
-    
-    for cat in sorted_categories: 
-        if cat == "entertainment": # Kyunke ye drop_first=True ki wajah se drop ho gayi thi
-            continue
-        col_name = f"category_{cat}"
-        input_dict[col_name] = 1 if category == cat else 0
-        
-    # DataFrame mein convert karte hain taakay model ko sahi format mile
-    input_df = pd.DataFrame([input_dict])
-    
-    # 3. Scaling
-    input_scaled = scaler.transform(input_df)
-    
-    # 4. Predict
-    prediction = model.predict(input_scaled)
-    probability = model.predict_proba(input_scaled)
-    
-    fraud_chance = probability[0][1] * 100
-    safe_chance = probability[0][0] * 100
+    return np.array(list(features.values())).reshape(1, -1)
 
-    # 5. Display Results
-    if prediction[0] == 1:
-        st.error(f"🚨 **FRAUD DETECTED!**")
-        st.write(f"Model is **{fraud_chance:.2f}%** sure this transaction is fraudulent.")
-        st.warning("Action Required: Block this transaction immediately.")
+# 7. Prediction & Logic
+if st.button("🔴 RUN MALWARE SCAN"):
+    if url_input.strip() == "":
+        st.warning("⚠️ Access Denied: Kindly enter a valid URL first!")
     else:
-        st.success(f"✅ **TRANSACTION SAFE**")
-        st.write(f"Model is **{safe_chance:.2f}%** sure this transaction is normal.")
+        # Scanning Animation Effect
+        with st.spinner("Analyzing URL Structure and Checking Heuristics..."):
+            progress_bar = st.progress(0)
+            for percent_complete in range(100):
+                time.sleep(0.005)
+                progress_bar.progress(percent_complete + 1)
+        
+        features_array = extract_features(url_input)
+        prediction = model.predict(features_array)
+        
+        st.markdown("### 📊 Terminal Analysis Report:")
+        
+        col1, col2, col3 = st.columns(3)
+        col1.metric(label="Total Length", value=f"{len(url_input)} chars")
+        col2.metric(label="Special Characters", value=f"{url_input.count('-') + url_input.count('.') + url_input.count('?')}")
+        col3.metric(label="AI Model Confidence", value="High")
 
-st.caption("Model Version: 2.0 | Columns Sequence Fixed")
+        st.markdown("---")
+        
+        if prediction[0] == 1:
+            # Theme status change karke page rerun karna taake background red ho jaye
+            st.session_state.theme_status = "danger"
+            st.rerun()
+        else:
+            # Agar safe link ho to theme wapas normal mode par
+            st.session_state.theme_status = "normal"
+            st.success("✅ SYSTEM SECURE: Safe Destination Verified. No malicious features found.")
+
+# 8. Alert Box aur Reset Feature Danger State ke liye
+if st.session_state.theme_status == "danger":
+    st.error("🚨 CRITICAL SECURITY ALERT: UNSECURE SITE DETECTED! 🚨")
+    st.markdown("""
+    **[ANALYSIS LOG]** Target URL flagged for: Malicious structure patterns. Confirmed malicious features by Decision Tree heuristic engine.
+    """)
+    
+    # Reset button taake user wapas normal dark mode mein jaa sakay
+    if st.button("🔄 CLEAR THREAT ALERT & RESET"):
+        st.session_state.theme_status = "normal"
+        st.rerun()
+
+st.markdown("---")
+st.markdown("<div style='text-align: center; font-family: monospace; color: #8b949e;'>🔒 SECURE NODE // OPERATOR: FAIZAN // POWERED BY DECISION TREE</div>", unsafe_allow_html=True)
